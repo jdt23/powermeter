@@ -242,14 +242,24 @@ void loop() {
       }
       if (DEBUG) Serial.print("\t");
 
-      // gyro_X is in degrees/second.  one revolution is 360 degrees.
-      // rev/min = (deg/sec) * (60sec/1min) * (1rev/360deg)
-      // rev/min = (deg/sec) * (1/6)
-      //float angular_velocity = sqrtf(gyro_x*gyro_x + gyro_y*gyro_y + gyro_z*gyro_z);
-      float angular_velocity = fabsf(gyro_z); // this is what it used to be, when i needed the 1.15x
-      float new_cadence = (angular_velocity) / 6.0f;
-      // HACK: not sure why we need to multiply by (7/6), but doing this matches my wahoo meter.
-      new_cadence *= (7/6);
+      // Arduino_LSM9DS1 readGyroscope() uses 2000/32768 dps/LSB,
+      // but the LSM9DS1 datasheet specifies 70 mdps/LSB at +/-2000 dps.
+      // Correct the scale by 1.14688 before computing cadence and power.
+      // This explains the previous empirical 7/6 correction (which also
+      // suffered from integer division).
+      // The analogous Arduino_LSM6DS3 bug was fixed in v1.1.0:
+      // https://github.com/arduino-libraries/Arduino_LSM6DS3/pull/65
+      // https://github.com/arduino-libraries/Arduino_LSM6DS3/releases/tag/1.1.0
+      // TODO: Remove this workaround when the installed Arduino_LSM9DS1
+      // library fixes LSM9DS1Class::readGyroscope() to use 0.070 dps/LSB.
+      // Watch: https://github.com/arduino-libraries/Arduino_LSM9DS1/blob/master/src/LSM9DS1.cpp
+      // Releases: https://github.com/arduino-libraries/Arduino_LSM9DS1/releases
+      // Do not apply both the upstream fix and this correction.
+      constexpr float gyroCorrection = 0.070f * 32768.0f / 2000.0f;
+      float angular_velocity = fabsf(gyro_z) * gyroCorrection;
+
+      // Convert degrees/second to revolutions/minute: 60/360 = 1/6.
+      float new_cadence = angular_velocity / 6.0f;
       cadenceMeasurement.addMeasurement(new_cadence);
 
       /* Get values from the strain gauges */
